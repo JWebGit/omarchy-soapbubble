@@ -13,7 +13,7 @@ duration = 1.9
 # Which windows get the bubble: a Hyprland window class regex (RE2).
 # The whole class must match ("kitty" does not match "kitty-2"). No quotes; a # cannot be
 # part of it. Hyprland reports nothing for a pattern that is invalid or matches no
-# window, so check `omarchy-soapbubble status` after a change. Default: every window. Examples:
+# window, so check `~/.config/omarchy/plugins/io.github.jwebgit.soapbubble/bin/omarchy-soapbubble status` after a change. Default: every window. Examples:
 #   match_class = ^(kitty|Alacritty|com\.mitchellh\.ghostty)$
 #   match_class = ^(?:org\.gnome\.Nautilus|chromium)$
 match_class = .*

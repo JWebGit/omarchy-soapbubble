@@ -5,7 +5,7 @@ about: Something does not work as described in the README
 
 **What happened, and what did you expect?**
 
-**Output of `omarchy-soapbubble status`**
+**Output of `~/.config/omarchy/plugins/io.github.jwebgit.soapbubble/bin/omarchy-soapbubble status`**
 
 ```
 ```

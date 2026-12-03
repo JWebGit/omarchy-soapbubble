@@ -8,7 +8,7 @@ A close effect for [Omarchy](https://omarchy.org/). The window rounds into a
 bubble whose thin film drains, turns black at the top and bursts into droplets,
 in 1.9 seconds.
 
-![One close in six moments: the window, the window rounding up, the iridescent bubble, a hole in the black film at the top, an open cup, the remaining half-bowl](preview.png)
+![A title card: an install terminal, then three moments of the bubble — iridescent and intact, a hole in the black film at the top, and the remaining half-bowl](preview.png)
 
 ![A terminal window closing on an Omarchy desktop: it rounds into a soap bubble, drains and pops, first in real time, then 2.5 times slower](docs/demo.webp)
 
@@ -19,8 +19,21 @@ the Hyprland plugin that runs window shaders.
 
 **1. HyprWindowShade.** Skip this step if `hyprctl plugin list` already shows it.
 
+Check your Hyprland version with `hyprctl version`, then run the matching pair.
+These are the revisions [HyprWindowShade](https://github.com/ManofJELLO/HyprWindowShade)
+lists for each version. Soap Bubble was tested on Hyprland 0.56.2.
+
+**Hyprland 0.56.2**
+
 ```bash
-hyprpm add https://github.com/ManofJELLO/HyprWindowShade
+hyprpm add https://github.com/ManofJELLO/HyprWindowShade a4c6b8af424a189072427c4c90ef2938e1b481d3
+hyprpm enable HyprWindowShade
+```
+
+**Hyprland 0.57.x**
+
+```bash
+hyprpm add https://github.com/ManofJELLO/HyprWindowShade c84e9bae0503773e647eee50ef3e2ea484660fd4
 hyprpm enable HyprWindowShade
 ```
 
@@ -39,7 +52,9 @@ shipped inside `hyprland`) and Omarchy does not install it by default. If the
 `hyprpm` command is missing, install it with `omarchy pkg add hyprpm`, or from
 Install → Package in the Omarchy menu. It installs the hyprpm package only, and
 does not by itself upgrade Hyprland. hyprpm then builds HyprWindowShade for the
-version you are running. Run `hyprpm update` after a Hyprland update. To install HyprWindowShade with a GUI instead, use
+version you are running. After a Hyprland update, check `hyprctl version` and
+use the matching pair above, then run `hyprpm update`. To install
+HyprWindowShade with a GUI instead, use
 [HyprWindowShade-GUI](https://github.com/ManofJELLO/HyprWindowShade-GUI).
 
 **2. Soap Bubble.**
@@ -54,8 +69,8 @@ From a script or any other non-interactive terminal, add `--yes` to
 The effect is on straight away, with no reload or logout: close a window to see
 it. It comes back by itself at every login.
 
-- **No HyprWindowShade?** Soap Bubble does nothing and tells you once, with a
-  notification, the first time you close a window.
+- **If HyprWindowShade is not loaded,** you get one notification, the first time
+  you close a window.
 - **Set this shader up by hand before?** Remove that rule or script first: any
   rule that tags windows with `shader_close:` or `shader_close_default:` and
   points at a copy of `soapbubble_close.glsl`. A `shader_close:` you set always
@@ -123,8 +138,8 @@ $SB on        # effect on by hand
 
 - **Omarchy 4.5 or newer**, for `omarchy plugin` and the shell plugin system.
 - **Hyprland with a Lua config** (`~/.config/hypr/hyprland.lua`), as on current
-  Omarchy, in a version HyprWindowShade supports. Tested on Hyprland 0.56.2;
-  0.57 is expected to work but has not been live-tested yet.
+  Omarchy, in a version HyprWindowShade supports. Soap Bubble was tested on
+  Hyprland 0.56.2.
 - **HyprWindowShade** by ManofJELLO (MIT). hyprpm builds it with a C++23
   toolchain and `cmake`, `cpio`, `pkg-config`, `git`, `g++`, `gcc` and `make`;
   see its README.
@@ -142,8 +157,10 @@ Run `status` first (see [Configure](#configure)).
   - Check that `hyprctl plugin list` shows `HyprWindowShade`. If it loads after
     the shell, the effect turns on by itself.
   - Check that `status` doesn't warn that Hyprland's `fadeOut` animation is
-    off. Close shaders run in that animation, so `animation = fadeOut, 0` or
-    `animations:enabled = false` turns them off.
+    off. Close shaders run in that animation, so
+    `hl.animation({ leaf = "fadeOut", enabled = false })` or
+    `hl.config({ animations = { enabled = false } })` turns them off. On stock
+    Omarchy, Appearance → Animations Off turns every animation off.
 - **A different effect plays.** A close shader you set with `shader_close:`
   takes priority on purpose. If two *default* close shaders are set,
   HyprWindowShade picks one; turn the other off or narrow it.
@@ -177,10 +194,10 @@ Details: [docs/how-it-works.md](docs/how-it-works.md).
 ## Known limits
 
 - **A maximize right after a close can cut the bubble off.** Maximizing a
-  window (Alt+F, or fullscreen maximized) just after closing a neighbouring
-  tiled window hides the bubble: stock Hyprland draws the maximized window
-  above fading-out tiled windows. A 0.15 s stock fade hides this; the 1.9 s
-  bubble shows it.
+  window (Super+Alt+F for full width, or Super+F for full screen, on stock
+  Omarchy) just after closing a neighbouring tiled window hides the bubble:
+  stock Hyprland draws the maximized window above fading-out tiled windows.
+  A 0.15 s stock fade hides this; the 1.9 s bubble shows it.
 
 ## How it works
 
