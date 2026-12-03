@@ -17,11 +17,11 @@ in 1.9 seconds.
 Soap Bubble needs [HyprWindowShade](https://github.com/ManofJELLO/HyprWindowShade),
 the Hyprland plugin that runs window shaders.
 
-**1. HyprWindowShade.** Skip this step if `hyprctl plugin list` already shows it.
-
-Check your Hyprland version with `hyprctl version`, then run the matching pair.
+**1. HyprWindowShade.** Check your Hyprland version with `hyprctl version`, then run the matching pair.
 These are the revisions [HyprWindowShade](https://github.com/ManofJELLO/HyprWindowShade)
 lists for each version. Soap Bubble was tested on Hyprland 0.56.2.
+
+If HyprWindowShade is already installed, first run `hyprpm remove HyprWindowShade`, then the matching pair for your version.
 
 **Hyprland 0.56.2**
 
@@ -52,10 +52,9 @@ shipped inside `hyprland`) and Omarchy does not install it by default. If the
 `hyprpm` command is missing, install it with `omarchy pkg add hyprpm`, or from
 Install → Package in the Omarchy menu. It installs the hyprpm package only, and
 does not by itself upgrade Hyprland. hyprpm then builds HyprWindowShade for the
-version you are running. After a Hyprland update, check `hyprctl version` and
-use the matching pair above, then run `hyprpm update`. To install
-HyprWindowShade with a GUI instead, use
-[HyprWindowShade-GUI](https://github.com/ManofJELLO/HyprWindowShade-GUI).
+version you are running. After a Hyprland update, run `hyprpm remove HyprWindowShade`,
+then `hyprpm update` so the headers match the new Hyprland, then check
+`hyprctl version` and run the matching pair above.
 
 **2. Soap Bubble.**
 

@@ -13,8 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `hyprctl version`, then pin a fixed git revision for your Hyprland:
   `a4c6b8af424a189072427c4c90ef2938e1b481d3` for 0.56.2, and
   `c84e9bae0503773e647eee50ef3e2ea484660fd4` for 0.57.x. Those are the
-  revisions HyprWindowShade lists for each version. Soap Bubble was tested
-  on Hyprland 0.56.2.
+  revisions HyprWindowShade lists for each version. If HyprWindowShade is
+  already installed, or after a Hyprland update, the README asks you to run
+  `hyprpm remove HyprWindowShade` and then the matching pinned pair. After
+  a Hyprland update it also asks you to run `hyprpm update` first, so the
+  headers match the new Hyprland. Soap Bubble was tested on Hyprland 0.56.2.
 
 ## [1.0.0] - 2026-12-03
 
