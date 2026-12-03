@@ -1,0 +1,24 @@
+# Soap Bubble: ~/.config/omarchy/soapbubble.conf
+# Plain "key = value" lines. A # starts a comment, also after a value.
+# Every option is optional; a missing option keeps its default.
+# Changes apply automatically while the plugin is enabled.
+
+# How long the bubble takes, from the closing window to the last droplet,
+# in seconds. 1.9 is the tuned default. Range 0.5 to 5: 0.5 is the plugin's
+# own floor (any shorter and the pop is unreadable), 5 is HyprWindowShade's
+# cap. Out-of-range numbers are clamped; anything that is not a number
+# falls back to 1.9 (0.5 and .5 both work). Shorter plays the same bubble faster.
+duration = 1.9
+
+# Which windows get the bubble: a Hyprland window class regex (RE2).
+# The whole class must match ("kitty" does not match "kitty-2"). No quotes; a # cannot be
+# part of it. Hyprland reports nothing for a pattern that is invalid or matches no
+# window, so check `omarchy-soapbubble status` after a change. Default: every window. Examples:
+#   match_class = ^(kitty|Alacritty|com\.mitchellh\.ghostty)$
+#   match_class = ^(?:org\.gnome\.Nautilus|chromium)$
+match_class = .*
+
+# Show a one-time notification when HyprWindowShade is not loaded, or when
+# match_class matches no open window.
+# yes, true, on or 1 (any case) mean on; anything else means off.
+notify = yes

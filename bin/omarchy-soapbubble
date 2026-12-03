@@ -1,0 +1,284 @@
+#!/bin/bash
+# omarchy-soapbubble: turn the Soap Bubble close effect on or off.
+#
+# The effect is one Hyprland window rule, created at runtime with `hyprctl eval`.
+# It tags windows with this plugin's shader as a *default* close shader for
+# HyprWindowShade (`shader_close_default:`), so any close shader you set
+# yourself with `shader_close:` still wins. Nothing is written to your Hyprland
+# config, your animations are not changed, and other rules and tags are left
+# alone. `off` removes exactly what `on` added.
+#
+# The plugin's service (Service.qml) runs `on` when it loads, after every
+# Hyprland config reload (a reload drops runtime rules; loading a Hyprland plugin
+# also reloads the config) and whenever the config file changes, and `off` when
+# you disable or remove the plugin. It reacts to events only; nothing polls.
+#
+# Exit codes of `on`: 0 applied, 1 error, 2 Hyprland not running,
+# 3 HyprWindowShade not loaded (with --notify-missing: also notify, if enabled),
+# 4 applied, but match_class is not `.*` and matches none of the open windows
+# (Hyprland reports nothing for a bad or wrong pattern; the rule just matches no window).
+#
+# --owner TOKEN (used by the service; TOKEN is a number, larger = newer instance):
+# `on` records TOKEN as the owner in Hyprland's Lua state (SoapbubbleOwner) unless
+# a larger one is already recorded; `off` disables the rule and strips the tags
+# only if the recorded owner is still TOKEN, all in one `hyprctl eval`, so an old
+# instance's late `off` cannot undo a newer instance's `on`. Without --owner, `on`
+# and `off` act unconditionally and leave the recorded owner alone. A Hyprland
+# config reload starts a fresh Lua state (owner and rules gone); the service then
+# runs `on --owner` again.
+#
+# Usage: omarchy-soapbubble on [--notify-missing]|off|status|config|notify nomatch|error|help [--quiet] [--owner TOKEN]
+
+set -uo pipefail
+
+RULE_PREFIX="soapbubble-close"
+# SOAPBUBBLE_HERE: the plugin folder, set by the service when it runs this script from memory
+# (`bash -c`, for `off` after `omarchy plugin remove` has deleted the folder)
+HERE="${SOAPBUBBLE_HERE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+SHADER="$HERE/shaders/soapbubble_close.glsl"
+EXAMPLE="$HERE/soapbubble.conf.example"
+CONF="${SOAPBUBBLE_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/soapbubble.conf}"
+HYPRCTL="${SOAPBUBBLE_HYPRCTL:-hyprctl}"     # test seam
+
+QUIET=0
+OWNER=""
+say()  { [[ $QUIET == 1 ]] || echo "$*"; }
+warn() { echo "omarchy-soapbubble: $*" >&2; }
+
+# ---- config: plain key = value lines; '#' starts a comment anywhere ----------
+DURATION="1.9"
+MATCH_CLASS=".*"
+NOTIFY="yes"
+
+read_config() {
+  [[ -f "$CONF" ]] || return 0
+  local line key value
+  while IFS= read -r line || [[ -n $line ]]; do
+    line="${line%%#*}"
+    line="${line%$'\r'}"
+    if [[ $line != *=* ]]; then
+      [[ $line =~ [^[:space:]] ]] && warn "ignoring line without '=' in $CONF: $(echo "$line" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+      continue
+    fi
+    key="$(echo "${line%%=*}" | tr -d '[:space:]')"
+    value="$(echo "${line#*=}" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+    # one pair of matching surrounding quotes is dropped ("^kitty$" would never match as a literal class)
+    if [[ ${#value} -ge 2 && ( ( $value == \"*\" ) || ( $value == \'*\' ) ) ]]; then value="${value:1:${#value}-2}"; fi
+    case "$key" in
+      duration)    DURATION="$value" ;;
+      match_class) MATCH_CLASS="$value" ;;
+      notify)      NOTIFY="$value" ;;
+      "") ;;
+      *) warn "unknown option '$key' in $CONF (ignored)" ;;
+    esac
+  done <"$CONF"
+}
+
+validate_config() {
+  if [[ ! $DURATION =~ ^([0-9]+(\.[0-9]*)?|\.[0-9]+)$ ]]; then
+    warn "duration '$DURATION' is not a number; using 1.9"
+    DURATION="1.9"
+  fi
+  # HyprWindowShade caps close animations at 5 s; below 0.5 s the bubble is unreadable.
+  DURATION="$(awk -v d="$DURATION" 'BEGIN { if (d < 0.5) d = 0.5; if (d > 5) d = 5; printf "%.2f", d }')"
+  DURATION="${DURATION%0}"; DURATION="${DURATION%.0}"
+  # The class goes into a Lua long string [==[...]==]: any ']==' could close it early (also at the very end).
+  if [[ -z "$MATCH_CLASS" || "$MATCH_CLASS" == *']=='* || "$MATCH_CLASS" == *$'\n'* ]]; then
+    warn "match_class is empty or contains ']=='; using .*"
+    MATCH_CLASS=".*"
+  fi
+  case "${NOTIFY,,}" in yes|true|on|1) NOTIFY=yes ;; *) NOTIFY=no ;; esac
+}
+
+# ---- Hyprland helpers ---------------------------------------------------------
+hypr_running() { [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] && "$HYPRCTL" version >/dev/null 2>&1; }
+
+hws_loaded() {
+  "$HYPRCTL" plugin list -j 2>/dev/null | jq -e 'any(.[]?; .name == "HyprWindowShade")' >/dev/null 2>&1 && return 0
+  "$HYPRCTL" plugin list 2>/dev/null | grep -q '^Plugin HyprWindowShade '
+}
+
+# `hyprctl eval` answers "ok" or an error text, and may exit 0 either way: anything but "ok" is a failure.
+hypr_eval() {
+  local r
+  r="$("$HYPRCTL" eval "$1" 2>&1)" || { warn "hyprctl eval failed: $r"; return 1; }
+  [[ $r == ok ]] || { warn "Hyprland replied: $r"; return 1; }
+}
+
+# counts of open windows and of those carrying this plugin's tag (stdout: "TAGGED TOTAL")
+tag_counts() {
+  "$HYPRCTL" clients -j 2>/dev/null | jq -r --arg p "shader_close_default:$SHADER@" \
+    '[ (.[]? | select(any((.tags // [])[]; startswith($p)))) ] as $t | "\($t | length) \(length)"' 2>/dev/null || echo "0 0"
+}
+
+# Lua long strings, so paths and regexes need no escaping.
+lstr() { printf '[==[%s]==]' "$1"; }
+
+# Remove this plugin's close-shader tags from open windows, except $1 (the current tag, if any).
+# Only tags that point at this plugin's own shader are touched.
+strip_lua() {
+  local keep="${1:-}"
+  "$HYPRCTL" clients -j 2>/dev/null | jq -r --arg p "shader_close_default:$SHADER@" --arg k "$keep" '
+      .[]? | .address as $a | (.tags // [])[]
+      | select(startswith($p)) | select($k == "" or (. != $k and . != ($k + "*")))
+      | "hl.dispatch(hl.dsp.window.tag({tag=[==[-\(.)]==], window=\"address:\($a)\"}))"' 2>/dev/null | paste -sd' '
+}
+strip_tags() {
+  local lua
+  lua="$(strip_lua "${1:-}")"
+  [[ -n $lua ]] && hypr_eval "$lua"
+  return 0
+}
+
+# Lua that disables every rule this plugin created
+DISABLE_LUA='SoapbubbleRules = SoapbubbleRules or {}
+for n in pairs(SoapbubbleRules) do hl.window_rule({ name = n, enabled = false }); SoapbubbleRules[n] = nil end'
+
+notify_missing() {
+  [[ $NOTIFY == yes ]] || return 0
+  command -v notify-send >/dev/null 2>&1 || return 0
+  notify-send -a "Soap Bubble" "Soap Bubble needs HyprWindowShade" \
+    "The close effect is installed but the HyprWindowShade Hyprland plugin is not loaded. See the plugin README (Requirements)." >/dev/null 2>&1 || true
+}
+
+# ---- commands ---------------------------------------------------------------
+cmd_on() {
+  read_config; validate_config
+  [[ -f "$SHADER" ]] || { warn "shader missing: $SHADER"; return 1; }
+  hypr_running || { warn "Hyprland is not running"; return 2; }
+  if ! hws_loaded; then
+    [[ ${1:-} == --notify-missing ]] && notify_missing
+    warn "HyprWindowShade is not loaded; the effect will turn on when it is"
+    return 3
+  fi
+  local tag="shader_close_default:$SHADER@$DURATION"
+  # One rule per configuration: Hyprland appends tags when a rule name is reused,
+  # so a new duration or match gets a new name and the previous rule is disabled.
+  local name="$RULE_PREFIX-$(printf '%s\n%s' "$tag" "$MATCH_CLASS" | sha256sum | cut -c1-10)"
+  # Strip our tags from every open window first, then apply the rule, so a
+  # change of match_class or duration takes effect on windows that are already
+  # open. Only this plugin's own tags are touched; foreign tags stay.
+  local strip
+  strip="$(strip_lua "")"
+  hypr_eval "${strip:+$strip
+}SoapbubbleRules = SoapbubbleRules or {}
+for n in pairs(SoapbubbleRules) do
+  if n ~= \"$name\" then hl.window_rule({ name = n, enabled = false }); SoapbubbleRules[n] = nil end
+end
+SoapbubbleRules[\"$name\"] = true
+hl.window_rule({ name = \"$name\", enabled = true, match = { class = $(lstr "$MATCH_CLASS") }, tag = $(lstr "+$tag") })${OWNER:+
+if (SoapbubbleOwner or 0) <= $OWNER then SoapbubbleOwner = $OWNER end}" \
+    || { warn "could not apply the window rule"; return 1; }
+  say "Soap Bubble on: ${DURATION}s, windows matching class '$MATCH_CLASS'"
+  if [[ $MATCH_CLASS != ".*" ]]; then
+    local counts tagged total
+    counts="$(tag_counts)"; tagged="${counts% *}"; total="${counts#* }"
+    if (( total > 0 && tagged == 0 )); then
+      warn "match_class '$MATCH_CLASS' matches none of the $total open windows (Hyprland reports nothing for a bad pattern; see the README)"
+      return 4
+    fi
+  fi
+}
+
+cmd_off() {
+  hypr_running || { say "Hyprland is not running; nothing to turn off"; return 0; }
+  if [[ -n $OWNER ]]; then
+    # one eval, guarded: a no-op if a newer instance has taken over (the tag list may be stale; the guard decides)
+    hypr_eval "if SoapbubbleOwner == $OWNER then
+$DISABLE_LUA
+SoapbubbleOwner = nil
+$(strip_lua "")
+end" || warn "hyprctl eval failed"
+  else
+    hypr_eval "$DISABLE_LUA" || warn "hyprctl eval failed"
+    strip_tags ""
+  fi
+  say "Soap Bubble off"
+}
+
+cmd_status() {
+  read_config; validate_config
+  echo "shader:       $SHADER"
+  echo "config:       $CONF $([[ -f "$CONF" ]] && echo "(found)" || echo "(not created; defaults)")"
+  echo "duration:     ${DURATION}s"
+  echo "match_class:  $MATCH_CLASS"
+  if ! hypr_running; then echo "hyprland:     not running"; return 0; fi
+  if hws_loaded; then echo "dependency:   HyprWindowShade loaded"; else echo "dependency:   HyprWindowShade NOT loaded (see README)"; fi
+  local tagged total
+  total="$("$HYPRCTL" clients -j 2>/dev/null | jq 'length' 2>/dev/null || echo 0)"
+  tagged="$("$HYPRCTL" clients -j 2>/dev/null | jq --arg p "shader_close_default:$SHADER@" '[.[]? | select(any((.tags // [])[]; startswith($p)))] | length' 2>/dev/null || echo 0)"
+  echo "windows:      $tagged of $total tagged with the bubble"
+  if [[ $MATCH_CLASS != ".*" ]] && (( total > 0 && tagged == 0 )); then
+    echo "warning:      match_class '$MATCH_CLASS' matches none of the $total open windows (the whole class must match, RE2, no quotes; Hyprland reports nothing for a bad pattern)"
+  fi
+  if "$HYPRCTL" animations -j 2>/dev/null | jq -e '.[0][]? | select(.name == "fadeOut") | .enabled == false' >/dev/null 2>&1; then
+    echo "warning:      Hyprland's fadeOut animation is disabled; close animations cannot run"
+  fi
+}
+
+# `notify nomatch|error`: the service calls this once per session (notify = no silences it)
+cmd_notify() {
+  read_config; validate_config
+  [[ $NOTIFY == yes ]] || return 0
+  command -v notify-send >/dev/null 2>&1 || return 0
+  case "${1:-}" in
+    nomatch) notify-send -a "Soap Bubble" "Soap Bubble: match_class matches no open window" \
+      "No open window matches match_class in ~/.config/omarchy/soapbubble.conf, so none gets the bubble. If that is not what you meant, fix the pattern (the whole class must match, no quotes) and run status. See the plugin README." >/dev/null 2>&1 || true ;;
+    error)   notify-send -a "Soap Bubble" "Soap Bubble could not apply" \
+      "The close effect is installed but Hyprland did not accept the window rule. Run status, and see the plugin README." >/dev/null 2>&1 || true ;;
+    *) warn "notify needs 'nomatch' or 'error'"; return 64 ;;
+  esac
+}
+
+cmd_config() {
+  if [[ -f "$CONF" ]]; then
+    say "Config already exists: $CONF"
+  else
+    mkdir -p "$(dirname "$CONF")" && cp "$EXAMPLE" "$CONF" && say "Created $CONF"
+  fi
+  say "Edit it; the plugin applies changes automatically."
+}
+
+usage() {
+  cat <<USAGE
+Usage: omarchy-soapbubble <command> [--quiet]
+
+  on        apply the effect now (the plugin service does this for you)
+  off       remove the effect now (disable the plugin to keep it off)
+  status    show the configuration, the dependency and how many windows are tagged
+  config    create ~/.config/omarchy/soapbubble.conf from the example (never overwrites);
+            the plugin re-applies whenever that file changes
+  notify    nomatch|error: the plugin's own notices (the service uses this; notify = no silences it)
+  help      this text
+
+Options: --quiet (no output on success); on --notify-missing (notify if
+HyprWindowShade is not loaded; the service uses this once, at your first close).
+Removing the plugin leaves your soapbubble.conf in place; delete it by hand.
+
+Turn it off for good:  omarchy plugin disable io.github.jwebgit.soapbubble
+Remove it:             omarchy plugin remove io.github.jwebgit.soapbubble
+USAGE
+}
+
+args=()
+while (( $# )); do
+  case "$1" in
+    --quiet) QUIET=1 ;;
+    --owner) [[ $# -ge 2 ]] || { warn "--owner needs a value"; exit 64; }; OWNER="$2"; shift ;;
+    --owner=*) OWNER="${1#--owner=}" ;;
+    *) args+=("$1") ;;
+  esac
+  shift
+done
+set -- "${args[@]+"${args[@]}"}"
+if [[ -n $OWNER && ! $OWNER =~ ^[0-9]{1,16}$ ]]; then warn "--owner must be a number"; exit 64; fi
+
+case "${1:-help}" in
+  on)     shift; cmd_on "$@" ;;
+  off)    cmd_off ;;
+  status) cmd_status ;;
+  config) cmd_config ;;
+  notify) shift; cmd_notify "$@" ;;
+  help|-h|--help) usage ;;
+  *) usage >&2; exit 64 ;;
+esac

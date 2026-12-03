@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.jwebgit.soapbubble",
+  "name": "Soap Bubble",
+  "version": "1.0.0",
+  "author": "Jakob Widmann",
+  "license": "MIT",
+  "homepage": "https://github.com/JWebGit/omarchy-soapbubble",
+  "description": "Close a window and it pops like a soap bubble. Needs the HyprWindowShade Hyprland plugin.",
+  "kinds": [
+    "service"
+  ],
+  "entryPoints": {
+    "service": "Service.qml"
+  }
+}

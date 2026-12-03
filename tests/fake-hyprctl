@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Fake hyprctl for tests. State lives in $FAKE_HYPR_STATE (JSON).
+Simulates what the plugin relies on: `plugin list [-j]`, `clients -j`, `animations -j`,
+`version`, and `eval <lua>` with a mock `hl` (window_rule by name, tags appended when a
+name is reused, dynamic tags kept until removed, hl.dsp.window.tag removal). Every
+eval is also syntax-checked by a real Lua runtime (lupa). Lua globals the plugin uses
+(SoapbubbleRules, SoapbubbleOwner) persist between evals, as in Hyprland's one Lua state.
+`fake-reload` simulates a config reload: a fresh Lua state and no runtime rules (tags that
+windows already carry stay).
+Modelled on Hyprland: `hyprctl eval` prints "ok" (or an error text) and exits 0 either way; a window
+class is matched with RE2 *full match*; a pattern RE2 cannot compile (unbalanced groups, lookahead and
+lookbehind) never matches and raises no error. FAKE_EVAL_REPLY overrides the reply of every eval."""
+import json, os, re, sys
+from lupa import lua54 as lupa
+
+path = os.environ["FAKE_HYPR_STATE"]
+st = json.load(open(path))
+args = sys.argv[1:]
+log = st.setdefault("log", [])
+log.append(args)
+
+def re2_fullmatch(pattern, text):
+    """Python's re is close to RE2 for the patterns used here; what RE2 refuses compiles to "never matches"."""
+    if re.search(r"\(\?(=|!|<=|<!|P=|>)", pattern) or re.search(r"\\[1-9]", pattern):
+        return False
+    try:
+        return re.fullmatch(pattern, text) is not None
+    except re.error:
+        return False
+
+def save():
+    json.dump(st, open(path, "w"), indent=1)
+
+if args[:1] == ["version"]:
+    print("Hyprland 0.56.2 (fake)"); save(); sys.exit(0)
+if args[:2] == ["plugin", "list"]:
+    if "-j" in args:
+        print(json.dumps([{"name": n} for n in st["plugins"]]))
+    else:
+        for n in st["plugins"]: print(f"Plugin {n} by someone:")
+    save(); sys.exit(0)
+if args[:2] == ["clients", "-j"]:
+    print(json.dumps(st["clients"])); save(); sys.exit(0)
+if args[:2] == ["animations", "-j"]:
+    print(json.dumps([[{"name": "fadeOut", "enabled": st.get("fadeOut", True)}], []])); save(); sys.exit(0)
+if args[:1] == ["fake-reload"]:
+    st["luaglobals"] = {}; st["rules"] = {}; save(); sys.exit(0)
+if args[:1] == ["eval"]:
+    L = lupa.LuaRuntime(unpack_returned_tuples=True)
+    g = L.globals()
+    rules = st.setdefault("rules", {})          # name -> {enabled, match, tags[]}
+    luaglobals = st.setdefault("luaglobals", {})
+    if "SoapbubbleRules" in luaglobals:
+        t = L.table(); [t.__setitem__(k, True) for k in luaglobals["SoapbubbleRules"]]; g.SoapbubbleRules = t
+    if luaglobals.get("SoapbubbleOwner") is not None:
+        g.SoapbubbleOwner = luaglobals["SoapbubbleOwner"]
+    def window_rule(spec):
+        name = spec["name"]; r = rules.setdefault(name, {"enabled": True, "match": None, "tags": []})
+        if spec["enabled"] is not None: r["enabled"] = bool(spec["enabled"])
+        if spec["match"] is not None: r["match"] = dict(spec["match"].items())
+        if spec["tag"] is not None and spec["tag"] not in r["tags"]: r["tags"].append(spec["tag"])
+        if r["enabled"] and r["match"]:
+            for c in st["clients"]:
+                if re2_fullmatch(r["match"].get("class", ".*"), c["class"]):
+                    for tg in r["tags"]:
+                        dyn = tg[1:] + "*"
+                        if dyn not in c["tags"]: c["tags"].append(dyn)
+        return True
+    def tag_dsp(spec):
+        return L.table_from({"kind": "tag", "tag": spec["tag"], "window": spec["window"]})
+    def dispatch(d):
+        tg, win = d["tag"], d["window"]
+        addr = win.split(":", 1)[1]
+        for c in st["clients"]:
+            if c["address"] == addr and tg.startswith("-"):
+                name = tg[1:]
+                c["tags"] = [x for x in c["tags"] if x != name and x != name + "*" and x + "*" != name]
+    hl = L.table_from({"window_rule": window_rule, "dispatch": dispatch,
+                       "dsp": L.table_from({"window": L.table_from({"tag": tag_dsp})})})
+    g.hl = hl
+    reply = "ok"
+    try:
+        L.execute(args[1])
+    except Exception as e:
+        reply = "error: " + str(e).splitlines()[0]
+    reply = os.environ.get("FAKE_EVAL_REPLY", reply)
+    sr = g.SoapbubbleRules
+    luaglobals["SoapbubbleRules"] = [k for k in sr.keys()] if sr is not None else []
+    luaglobals["SoapbubbleOwner"] = g.SoapbubbleOwner
+    print(reply); save(); sys.exit(0)
+print("fake-hyprctl: unsupported " + " ".join(args), file=sys.stderr); save(); sys.exit(1)

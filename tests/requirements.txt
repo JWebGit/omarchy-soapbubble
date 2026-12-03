@@ -1,0 +1,4 @@
+# Python modules for tests/run.sh (fake hyprctl's Lua, and the offline render check)
+lupa
+PyOpenGL
+numpy
