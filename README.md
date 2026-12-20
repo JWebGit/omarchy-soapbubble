@@ -8,9 +8,9 @@ A close effect for [Omarchy](https://omarchy.org/). The window rounds into a
 bubble whose thin film drains, turns black at the top and bursts into droplets,
 in 1.9 seconds.
 
-![A title card: an install terminal, then three moments of the bubble — iridescent and intact, a hole in the black film at the top, and the remaining half-bowl](preview.png)
+![A terminal window closing in real time: it rounds into an iridescent soap bubble, drains, ruptures at the top, and bursts into droplets in 1.9 seconds](preview.gif)
 
-![A terminal window closing on an Omarchy desktop: it rounds into a soap bubble, drains and pops, first in real time, then 2.5 times slower](docs/demo.webp)
+![Soap Bubble hero card showing key features alongside three moments of the bubble — iridescent and intact, rupturing at the top, and bursting into droplets as a half-bowl](preview.png)
 
 ## Install
 
