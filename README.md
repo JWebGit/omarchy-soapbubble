@@ -19,7 +19,7 @@ the Hyprland plugin that runs window shaders.
 
 **1. HyprWindowShade.** Check your Hyprland version with `hyprctl version`, then run the matching pair.
 These are the revisions [HyprWindowShade](https://github.com/ManofJELLO/HyprWindowShade)
-lists for each version. Soap Bubble was tested on Hyprland 0.56.2.
+lists for each version. Soap Bubble was tested on Hyprland 0.56.2 and 0.57.2.
 
 If HyprWindowShade is already installed, first run `hyprpm remove HyprWindowShade`, then the matching pair for your version.
 
@@ -138,12 +138,13 @@ $SB on        # effect on by hand
 - **Omarchy 4.5 or newer**, for `omarchy plugin` and the shell plugin system.
 - **Hyprland with a Lua config** (`~/.config/hypr/hyprland.lua`), as on current
   Omarchy, in a version HyprWindowShade supports. Soap Bubble was tested on
-  Hyprland 0.56.2.
+  Hyprland 0.56.2 and 0.57.2.
 - **HyprWindowShade** by ManofJELLO (MIT). hyprpm builds it with a C++23
   toolchain and `cmake`, `cpio`, `pkg-config`, `git`, `g++`, `gcc` and `make`;
   see its README.
 - **A GPU and driver that can compile GLSL ES 3.20**, which the shader
-  requires. Soap Bubble was tested on an AMD GPU with Hyprland 0.56.2. If the
+  requires. Soap Bubble was tested on an AMD GPU with Hyprland 0.56.2 and
+  0.57.2. If the
   driver rejects the shader, HyprWindowShade shows a red notification; open an
   issue with that message and your GPU.
 - **`jq` and `notify-send`**, both part of a stock Omarchy install.
